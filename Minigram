@@ -1,0 +1,489 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+<title>MiniGram — Private Feed (Prototype)</title>
+<style>
+  /* MOBILE-FIRST RESPONSIVE STYLES */
+  :root{
+    --bg:#0f1724;
+    --card:#0b1220;
+    --muted:#94a3b8;
+    --accent:#06b6d4;
+    --glass: rgba(255,255,255,0.03);
+    --danger: #ef4444;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial;
+  }
+  html,body{height:100%;margin:0;background:linear-gradient(180deg,var(--bg),#071020);color:#e6eef6;-webkit-font-smoothing:antialiased;}
+  .app{max-width:900px;margin:0 auto;padding:12px;display:flex;flex-direction:column;gap:12px;}
+  header{display:flex;align-items:center;justify-content:space-between;gap:8px;}
+  .brand{display:flex;align-items:center;gap:8px;font-weight:700;}
+  .brand .logo{width:36px;height:36px;border-radius:10px;background:linear-gradient(45deg,var(--accent),#7c3aed);display:flex;align-items:center;justify-content:center;font-weight:900;}
+  button, .btn{background:var(--accent);border:0;padding:8px 12px;border-radius:10px;color:#042027;font-weight:600;cursor:pointer;}
+  .secondary{background:transparent;border:1px solid rgba(255,255,255,0.06);color:var(--muted);padding:8px 10px;border-radius:10px;}
+  .feed{display:flex;flex-direction:column;gap:12px;}
+  .card{background:linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01));padding:10px;border-radius:14px;border:1px solid rgba(255,255,255,0.03);}
+  .post-media{position:relative;border-radius:12px;overflow:hidden;background:#000;height:320px;display:flex;align-items:center;justify-content:center;}
+  .post-media img, .post-media video{width:100%;height:100%;object-fit:cover;display:block;user-select:none;-webkit-user-drag:none;}
+  .meta{display:flex;align-items:center;gap:8px;margin-bottom:8px;}
+  .avatar{width:44px;height:44px;border-radius:50%;background:linear-gradient(45deg,#fff2 0%,#fff2 100%);display:grid;place-items:center;font-weight:700;color:var(--bg);}
+  .username{font-weight:700;}
+  .actions{display:flex;gap:12px;align-items:center;margin-top:8px;}
+  .comment-list{margin-top:8px;display:flex;flex-direction:column;gap:6px;}
+  input[type="text"], input[type="file"], textarea{width:100%;padding:10px;border-radius:10px;border:1px solid rgba(255,255,255,0.03);background:transparent;color:inherit;}
+  form.upload{display:flex;flex-direction:column;gap:8px;}
+  .signin{display:flex;flex-direction:column;gap:8px;}
+  .top-actions{display:flex;gap:8px;flex-wrap:wrap;}
+  .muted{color:var(--muted);font-size:13px;}
+  footer{margin:14px 0;padding:8px;text-align:center;color:var(--muted);font-size:13px;}
+  /* watermark overlay to discourage screenshots */
+  .wm {
+    position:absolute;right:8px;bottom:8px;z-index:20;padding:6px 8px;border-radius:8px;background:rgba(0,0,0,0.35);backdrop-filter:blur(3px);
+    font-size:12px;color:rgba(255,255,255,0.85);pointer-events:none;
+  }
+  /* Fullscreen live preview watermark that updates frequently */
+  .overlay-watermark {
+    position:absolute;left:0;top:0;width:100%;height:100%;z-index:15;display:flex;align-items:flex-end;justify-content:flex-start;
+    padding:12px;box-sizing:border-box;pointer-events:none;
+  }
+  .overlay-watermark .stamp{background:rgba(0,0,0,0.3);padding:6px 8px;border-radius:8px;font-size:12px;color:#fff;margin-left:6px;}
+  /* disable selection to deter copying */
+  *{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;}
+  /* responsiveness */
+  @media(min-width:700px){
+    .feed{grid-template-columns:1fr 1fr;display:grid;grid-template-columns:repeat(2,1fr);gap:14px;}
+    .post-media{height:360px;}
+  }
+  /* subtle micro-interactions */
+  .like-btn.liked{color:var(--danger);transform:scale(1.05);}
+  /* hide file input label */
+  .file-row{display:flex;gap:8px;align-items:center;}
+  /* attempt to make long-press saving harder on mobile */
+  img,video{touch-action:manipulation;}
+</style>
+</head>
+<body>
+<div class="app" id="appRoot">
+  <header>
+    <div class="brand">
+      <div class="logo">MG</div>
+      <div>
+        <div>MiniGram</div>
+        <div class="muted" style="font-weight:600;font-size:12px">private feed</div>
+      </div>
+    </div>
+    <div class="top-actions">
+      <button class="btn" id="btnNewPost">New Post</button>
+      <button class="secondary" id="btnLive">Go Live</button>
+      <button class="secondary" id="btnSignOut" style="display:none">Sign Out</button>
+    </div>
+  </header>
+
+  <!-- SIGN IN -->
+  <section id="signinSection" class="card signin" style="display:none">
+    <h3>Sign in to MiniGram</h3>
+    <input id="inputName" type="text" placeholder="Your name (e.g. Alex & Mia)" maxlength="30" />
+    <div style="display:flex;gap:8px;">
+      <button class="btn" id="btnSignIn">Sign in</button>
+      <button class="secondary" id="btnGuest">Use as Guest</button>
+    </div>
+    <div class="muted">This is a prototype: sign-in is stored locally on this device only.</div>
+  </section>
+
+  <!-- UPLOAD / NEW POST MODAL (hidden by default) -->
+  <section id="newPostSection" class="card" style="display:none">
+    <h4>Create post</h4>
+    <form id="uploadForm" class="upload">
+      <input id="fileInput" type="file" accept="image/*,video/*" />
+      <input id="captionInput" type="text" placeholder="Write a caption..." maxlength="2200" />
+      <div style="display:flex;gap:8px;">
+        <button class="btn" type="button" id="btnUpload">Upload</button>
+        <button class="secondary" type="button" id="btnCancelUpload">Cancel</button>
+      </div>
+      <div class="muted">Uploaded media is stored locally in your browser for this prototype.</div>
+    </form>
+  </section>
+
+  <!-- LIVE/PREVIEW PANEL -->
+  <section id="liveSection" class="card" style="display:none">
+    <h4>Live Preview</h4>
+    <div class="post-media" id="livePreview">
+      <video id="liveVideo" autoplay playsinline muted style="width:100%;height:100%;object-fit:cover;"></video>
+      <div class="overlay-watermark" id="liveWatermark"><div class="stamp" id="liveStamp">preparing...</div></div>
+    </div>
+    <div style="display:flex;gap:8px;margin-top:8px;">
+      <button class="btn" id="btnStartLive">Start Camera</button>
+      <button class="secondary" id="btnStopLive">Stop</button>
+      <button class="secondary" id="btnPublishLive">Publish (prototype: local)</button>
+    </div>
+    <div class="muted" style="margin-top:8px">Real streaming requires a backend (signaling & media server). This preview shows your camera locally.</div>
+  </section>
+
+  <!-- FEED -->
+  <section id="feedSection" class="feed"></section>
+
+  <footer>Made for two — private sharing prototype</footer>
+</div>
+
+<!-- POST TEMPLATE (cloned by JS) -->
+<template id="postTpl">
+  <article class="card post">
+    <div class="meta">
+      <div class="avatar">U</div>
+      <div style="flex:1">
+        <div class="username">username</div>
+        <div class="muted small">caption here</div>
+      </div>
+      <div class="muted" style="font-size:12px">• <span class="time">now</span></div>
+    </div>
+    <div class="post-media">
+      <!-- media (img or video) inserted here -->
+      <div class="wm">watermarked</div>
+    </div>
+    <div class="actions">
+      <button class="secondary like-btn">♡ <span class="likes-count">0</span></button>
+      <button class="secondary comment-toggle">💬 Comments</button>
+      <button class="secondary share-btn">Share</button>
+    </div>
+    <div class="comment-area" style="display:none">
+      <div class="comment-list"></div>
+      <div style="display:flex;gap:8px;margin-top:8px;">
+        <input class="comment-input" type="text" placeholder="Add a comment..." />
+        <button class="btn add-comment">Post</button>
+      </div>
+    </div>
+  </article>
+</template>
+
+<script>
+/* ========== MINI BACKEND (client-side) ========== 
+   - localStorage keys: mg_user, mg_posts
+   - posts structure: [{id, author, caption, ts, mediaDataUrl, mediaType, likes:[], comments:[{id,author,text,ts}], watermark}] 
+*/
+const STORAGE_KEY = 'mg_posts_v1';
+const USER_KEY = 'mg_user_v1';
+
+function uid(prefix='id'){ return prefix + '_' + Math.random().toString(36).slice(2,10); }
+function nowIso(){ return new Date().toISOString(); }
+function timeAgo(ts){
+  const d = new Date(ts); const diff = Date.now()-d.getTime(); const sec = Math.floor(diff/1000);
+  if(sec<60) return sec+'s';
+  if(sec<3600) return Math.floor(sec/60)+'m';
+  if(sec<86400) return Math.floor(sec/3600)+'h';
+  return Math.floor(sec/86400)+'d';
+}
+
+/* App state */
+let currentUser = null;
+let posts = [];
+
+/* Elements */
+const signinSection = document.getElementById('signinSection');
+const newPostSection = document.getElementById('newPostSection');
+const liveSection = document.getElementById('liveSection');
+const feedSection = document.getElementById('feedSection');
+const btnNewPost = document.getElementById('btnNewPost');
+const btnLive = document.getElementById('btnLive');
+const btnSignOut = document.getElementById('btnSignOut');
+const btnSignIn = document.getElementById('btnSignIn');
+const btnGuest = document.getElementById('btnGuest');
+const inputName = document.getElementById('inputName');
+const uploadForm = document.getElementById('uploadForm');
+const fileInput = document.getElementById('fileInput');
+const captionInput = document.getElementById('captionInput');
+const btnUpload = document.getElementById('btnUpload');
+const btnCancelUpload = document.getElementById('btnCancelUpload');
+const postTpl = document.getElementById('postTpl');
+const btnStartLive = document.getElementById('btnStartLive');
+const btnStopLive = document.getElementById('btnStopLive');
+const liveVideo = document.getElementById('liveVideo');
+const liveWatermark = document.getElementById('liveWatermark');
+const liveStamp = document.getElementById('liveStamp');
+const btnPublishLive = document.getElementById('btnPublishLive');
+
+/* init */
+function loadState(){
+  currentUser = JSON.parse(localStorage.getItem(USER_KEY) || 'null');
+  posts = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
+  if(!currentUser) {
+    signinSection.style.display = 'block';
+    btnSignOut.style.display = 'none';
+  } else {
+    signinSection.style.display = 'none';
+    btnSignOut.style.display = 'inline-block';
+  }
+  renderFeed();
+}
+function savePosts(){ localStorage.setItem(STORAGE_KEY, JSON.stringify(posts)); }
+function saveUser(){ localStorage.setItem(USER_KEY, JSON.stringify(currentUser)); }
+
+/* Sign in handlers */
+document.getElementById('btnSignIn').addEventListener('click', ()=>{
+  const name = inputName.value.trim();
+  if(!name){ alert('Enter a name.'); return; }
+  currentUser = {name, id: uid('user')};
+  saveUser();
+  signinSection.style.display='none';
+  btnSignOut.style.display='inline-block';
+  alert('Signed in as ' + name + ' (local only)');
+});
+document.getElementById('btnGuest').addEventListener('click', ()=>{
+  currentUser = {name: 'Guest', id: uid('user')};
+  saveUser();
+  signinSection.style.display='none';
+  btnSignOut.style.display='inline-block';
+});
+btnSignOut.addEventListener('click', ()=>{
+  if(confirm('Sign out locally?')) {
+    currentUser = null;
+    localStorage.removeItem(USER_KEY);
+    signinSection.style.display = 'block';
+    btnSignOut.style.display = 'none';
+  }
+});
+
+/* Upload handlers */
+btnNewPost.addEventListener('click', ()=>{
+  if(!currentUser){ alert('Please sign in first.'); return; }
+  newPostSection.style.display = 'block';
+  window.scrollTo({top:0,behavior:'smooth'});
+});
+btnCancelUpload.addEventListener('click', ()=>{ newPostSection.style.display='none'; fileInput.value=''; captionInput.value=''; });
+
+btnUpload.addEventListener('click', ()=>{
+  if(!currentUser){ alert('Please sign in.'); return; }
+  const file = fileInput.files[0];
+  if(!file){ alert('Choose a photo or video'); return; }
+  const reader = new FileReader();
+  reader.onload = function(e){
+    const dataUrl = e.target.result;
+    const type = file.type.startsWith('video') ? 'video' : 'image';
+    const post = {
+      id: uid('post'),
+      author: currentUser,
+      caption: captionInput.value || '',
+      ts: nowIso(),
+      mediaDataUrl: dataUrl,
+      mediaType: type,
+      likes: [],
+      comments: [],
+      watermark: true
+    };
+    posts.unshift(post);
+    savePosts();
+    renderFeed();
+    // reset UI
+    newPostSection.style.display='none';
+    fileInput.value=''; captionInput.value='';
+  };
+  reader.readAsDataURL(file);
+});
+
+/* Render feed */
+function renderFeed(){
+  feedSection.innerHTML='';
+  if(posts.length===0){
+    feedSection.innerHTML = `<div class="card muted">No posts yet. Tap <strong>New Post</strong> to add.</div>`;
+    return;
+  }
+  posts.forEach(post=> {
+    const node = postTpl.content.cloneNode(true);
+    const article = node.querySelector('article');
+    article.dataset.postId = post.id;
+    article.querySelector('.avatar').textContent = (post.author && post.author.name) ? post.author.name[0].toUpperCase() : 'U';
+    article.querySelector('.username').textContent = (post.author && post.author.name) ? post.author.name : 'Unknown';
+    article.querySelector('.muted.small').textContent = post.caption || '';
+    article.querySelector('.time').textContent = timeAgo(post.ts);
+    // media
+    const mediaWrap = article.querySelector('.post-media');
+    const wm = mediaWrap.querySelector('.wm');
+    wm.textContent = (post.author && post.author.name ? post.author.name+' • ' : '') + (new Date(post.ts)).toLocaleString();
+    if(post.mediaType==='image'){
+      const img = document.createElement('img');
+      img.src = post.mediaDataUrl;
+      // prevent saving/dragging
+      img.ondragstart = (e)=>e.preventDefault();
+      img.addEventListener('contextmenu', (e)=>e.preventDefault());
+      mediaWrap.prepend(img);
+    } else {
+      const vid = document.createElement('video');
+      vid.src = post.mediaDataUrl;
+      vid.controls = true;
+      vid.playsInline = true;
+      vid.ondragstart = (e)=>e.preventDefault();
+      vid.addEventListener('contextmenu', (e)=>e.preventDefault());
+      mediaWrap.prepend(vid);
+    }
+    // like button
+    const likeBtn = article.querySelector('.like-btn');
+    const likesCount = article.querySelector('.likes-count');
+    likesCount.textContent = post.likes.length || 0;
+    likeBtn.addEventListener('click', ()=>{
+      const u = currentUser || {id:'anon', name:'Anon'};
+      const found = post.likes.indexOf(u.id) !== -1;
+      if(found) post.likes = post.likes.filter(x=>x!==u.id);
+      else post.likes.push(u.id);
+      savePosts();
+      renderFeed();
+    });
+    // comments toggle
+    const commentToggle = article.querySelector('.comment-toggle');
+    const commentArea = article.querySelector('.comment-area');
+    commentToggle.addEventListener('click', ()=> {
+      commentArea.style.display = commentArea.style.display === 'none' ? 'block' : 'none';
+    });
+    // add comment
+    const addBtn = article.querySelector('.add-comment');
+    const commentInput = article.querySelector('.comment-input');
+    const commentList = article.querySelector('.comment-list');
+    function renderComments(){
+      commentList.innerHTML = '';
+      (post.comments || []).forEach(c=>{
+        const el = document.createElement('div');
+        el.className = 'card';
+        el.style.padding = '8px';
+        el.style.background = 'transparent';
+        el.innerHTML = `<strong style="font-size:13px">${escapeHtml(c.author)}</strong> <span class="muted" style="font-size:12px">• ${timeAgo(c.ts)}</span><div style="margin-top:6px">${escapeHtml(c.text)}</div>`;
+        commentList.appendChild(el);
+      });
+    }
+    renderComments();
+    addBtn.addEventListener('click', ()=> {
+      const text = commentInput.value.trim();
+      if(!text) return;
+      const comment = {id: uid('c'), author: (currentUser?currentUser.name:'Guest'), text, ts: nowIso()};
+      post.comments.push(comment);
+      savePosts();
+      commentInput.value='';
+      renderComments();
+    });
+    // share button (copy post link local)
+    article.querySelector('.share-btn').addEventListener('click', ()=>{
+      navigator.clipboard?.writeText(location.href + '#post=' + post.id).then(()=> alert('Local share link copied'), ()=> alert('Copy failed'));
+    });
+
+    feedSection.appendChild(node);
+  });
+}
+
+/* Simple escape */
+function escapeHtml(s){ return (s+'').replace(/[&<>"']/g, (m)=>({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m])); }
+
+/* Load on start */
+loadState();
+
+/* If page opened with #post=id anchor, scroll to it */
+window.addEventListener('load', ()=>{
+  const hash = location.hash;
+  if(hash && hash.startsWith('#post=')){
+    const id = hash.split('=')[1];
+    setTimeout(()=> {
+      const el = document.querySelector(`[data-post-id="${id}"]`);
+      if(el) el.scrollIntoView({behavior:'smooth'});
+    },300);
+  }
+});
+
+/* LIVE (local camera preview) */
+let liveStream = null;
+btnLive.addEventListener('click', ()=>{
+  if(!currentUser){ alert('Please sign in before using Live.'); return; }
+  liveSection.style.display = liveSection.style.display === 'none' ? 'block' : 'none';
+  window.scrollTo({top:0,behavior:'smooth'});
+});
+btnStartLive.addEventListener('click', async ()=>{
+  try{
+    liveStream = await navigator.mediaDevices.getUserMedia({video:{facingMode:'user'}, audio:false});
+    liveVideo.srcObject = liveStream;
+    // update watermark every 1s with timestamp + username to make screenshots less useful
+    const tick = ()=> {
+      liveStamp.textContent = (currentUser?currentUser.name:'Guest') + ' • ' + new Date().toLocaleString();
+    };
+    tick();
+    liveVideo.play();
+    liveInterval = setInterval(tick,1000);
+  }catch(err){
+    alert('Camera access failed: ' + err.message);
+  }
+});
+btnStopLive.addEventListener('click', ()=>{
+  if(liveStream){
+    liveStream.getTracks().forEach(t=>t.stop());
+    liveVideo.srcObject = null;
+    liveStream = null;
+  }
+  if(window.liveInterval) clearInterval(window.liveInterval);
+});
+btnPublishLive.addEventListener('click', ()=>{
+  if(!liveStream){ alert('Start camera first.'); return; }
+  // Capture a frame snapshot and create a post (prototype — local only)
+  const v = liveVideo;
+  const w = v.videoWidth || 640, h = v.videoHeight || 480;
+  const canvas = document.createElement('canvas');
+  canvas.width = w; canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  ctx.drawImage(v,0,0,w,h);
+  // draw watermark
+  ctx.fillStyle = 'rgba(0,0,0,0.4)'; ctx.fillRect(8, h-46, 260, 36);
+  ctx.fillStyle = 'white'; ctx.font = '16px sans-serif';
+  const stamp = (currentUser?currentUser.name:'Guest') + ' • ' + new Date().toLocaleString();
+  ctx.fillText(stamp,16,h-20);
+  const dataUrl = canvas.toDataURL('image/jpeg',0.85);
+  const post = {
+    id: uid('post'),
+    author: currentUser, caption: 'Live snapshot', ts: nowIso(),
+    mediaDataUrl: dataUrl, mediaType: 'image', likes: [], comments: [], watermark: true
+  };
+  posts.unshift(post); savePosts(); renderFeed(); alert('Live snapshot posted locally.');
+});
+
+/* Prevent common saving interactions (deterrents) */
+document.addEventListener('contextmenu', e=>{ e.preventDefault(); });
+document.addEventListener('keydown', e=>{
+  // try to catch PrintScreen on desktops (not reliable); we just warn if pressed
+  if(e.key === 'PrintScreen' || e.key === 'PrintScrn') {
+    alert('Screenshots are discouraged in this private feed.');
+  }
+});
+/* disable dragstart globally */
+document.addEventListener('dragstart', e=> e.preventDefault());
+
+/* Accessibility: if user is not signed in, show signin on first load */
+if(!currentUser) {
+  signinSection.style.display = 'block';
+}
+
+/* Basic sample posts inserted if no posts exist yet */
+if(posts.length === 0){
+  const sample = [
+    {id:uid('post'), author:{name:'You & GF', id:uid('user')}, caption:'Couple sunrise', ts: new Date(Date.now()-3600*1000).toISOString(),
+     mediaDataUrl: 'data:image/svg+xml;utf8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600"><rect width="100%" height="100%" fill="#07202b"/><text x="50%" y="50%" fill="#aeefff" font-size="28" text-anchor="middle">Sample Image Placeholder</text></svg>`),
+     mediaType:'image', likes:[], comments:[], watermark:true},
+    {id:uid('post'), author:{name:'You & GF', id:uid('user')}, caption:'Tiny video clip', ts: new Date(Date.now()-7200*1000).toISOString(),
+     mediaDataUrl: '', mediaType:'video', likes:[], comments:[], watermark:true}
+  ];
+  // leave video blank to encourage upload; just add sample image
+  posts = sample.concat(posts);
+  savePosts();
+  renderFeed();
+}
+
+/* Try to discourage screenshotting by adding visible, changing watermark to each image/video element */
+function attachWatermarks(){
+  document.querySelectorAll('.post-media').forEach(mediaWrap=>{
+    const wm = mediaWrap.querySelector('.wm');
+    if(!wm) return;
+    // update every 3s to make screenshot capture less useful
+    setInterval(()=> {
+      wm.textContent = (wm.textContent || '') + ''; // no-op to keep element present
+      // we could update with time but each post keeps static timestamp already
+    }, 3000);
+  });
+}
+attachWatermarks();
+
+/* End of prototype */
+</script>
+</body>
+</html>
